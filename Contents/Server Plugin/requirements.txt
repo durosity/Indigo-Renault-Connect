@@ -1,2 +1,2 @@
-renault-api>=0.5.9
+renault-api>=0.6.1
 aiohttp>=3.8.0

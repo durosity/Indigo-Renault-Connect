@@ -379,6 +379,16 @@ class Plugin(indigo.PluginBase):
     
     def _start_vehicle_device(self, dev):
         """Initialize a vehicle device and start update thread"""
+        # A known Indigo gotcha: adding a new state to Devices.xml doesn't
+        # automatically retrofit devices created under an older plugin
+        # version - without this, updateStateOnServer() for a newly-added
+        # state (e.g. the tyrePressure*/tyreStatus* states added in
+        # v1.4.11) silently does nothing on an existing device. Calling
+        # this refreshes the device's state list from the current
+        # Devices.xml definition, picking up anything added since the
+        # device was first created.
+        dev.stateListOrDisplayStateIdChanged()
+
         account_dev_id = int(dev.pluginProps.get("accountDevice", 0))
         vin = dev.pluginProps.get("vin", "")
         
@@ -533,9 +543,12 @@ class Plugin(indigo.PluginBase):
                         battery_pct = float(battery_status.batteryLevel)
                         battery_pct_rounded = round(battery_pct, 1)
                         battery_pct_int = int(battery_status.batteryLevel)
-                        
-                        updates.append(("sensorValue", battery_pct_rounded, None, None))  # Main sensor display (1 decimal)
-                        updates.append(("displayStateImageSel", f"{battery_pct_rounded}%", None, None))  # Formatted display
+
+                        # sensorValue stores the float (so existing triggers/Control Pages
+                        # that reference it keep working), but the UI Status column shows
+                        # the integer form via uiValue + decimalPlaces=0.
+                        updates.append(("sensorValue", battery_pct_rounded, 0, f"{battery_pct_int}%"))
+                        updates.append(("displayStateImageSel", f"{battery_pct_int}%", None, None))  # Legacy state (kept for back-compat)
                         updates.append(("batteryLevel", battery_pct_int, None, None))  # Custom state
                         updates.append(("batteryLevelInt", battery_pct_int, None, None))  # Integer custom state
                         updates.append(("batteryLevelString", f"{battery_pct_int}%", None, None))
@@ -680,7 +693,49 @@ class Plugin(indigo.PluginBase):
                     self._handle_connection_error(dev, vehicle_dev_id, str(e))
                 else:
                     self.logger.error(f"{dev.name}: Location error: {str(e)}")
-            
+
+            # Tyre pressure
+            try:
+                self.logger.debug(f"{dev.name}: Fetching tyre pressure...")
+                tyre_pressure = await vehicle.get_tyre_pressure()
+                if tyre_pressure:
+                    self.logger.debug(f"{dev.name}: Tyre pressure received")
+                    pressure_unit = dev.pluginProps.get("pressureUnit", "psi")
+                    unit_label = {"psi": "PSI", "bar": "bar", "kpa": "kPa"}.get(pressure_unit, "PSI")
+                    try:
+                        pressure_decimals = int(dev.pluginProps.get("pressureDecimals", "1"))
+                    except (TypeError, ValueError):
+                        pressure_decimals = 1
+
+                    for wheel, pressure_attr, status_attr in (
+                        ("FL", "flPressure", "flStatus"),
+                        ("FR", "frPressure", "frStatus"),
+                        ("RL", "rlPressure", "rlStatus"),
+                        ("RR", "rrPressure", "rrStatus"),
+                    ):
+                        raw_value = getattr(tyre_pressure, pressure_attr, None)
+                        if raw_value is not None:
+                            converted = self._convert_pressure(float(raw_value), pressure_unit, pressure_decimals)
+                            formatted = f"{converted:.{pressure_decimals}f}"
+                            updates.append((f"tyrePressure{wheel}", converted, pressure_decimals, None))
+                            updates.append((f"tyrePressure{wheel}String", f"{formatted} {unit_label}", None, None))
+
+                        raw_status = getattr(tyre_pressure, status_attr, None)
+                        if raw_status is not None:
+                            # Raw status code as reported by the API - Renault does not document
+                            # what each value means, so this is exposed as-is rather than mapped
+                            # to a label. 0 has been observed to mean "OK/no warning" in practice.
+                            updates.append((f"tyreStatus{wheel}", int(raw_status), None, None))
+            except Exception as e:
+                if self._is_auth_expired_error(e):
+                    self.debugLog(f"{dev.name}: Tyre pressure skipped - session expired")
+                elif self._is_connection_error(str(e)):
+                    self._handle_connection_error(dev, vehicle_dev_id, str(e))
+                elif "not available" in str(e) or self._is_forbidden_error(e):
+                    self.logger.debug(f"{dev.name}: Tyre pressure not supported by this vehicle model")
+                else:
+                    self.logger.error(f"{dev.name}: Tyre pressure error: {str(e)}")
+
             # HVAC status
             try:
                 self.logger.debug(f"{dev.name}: Fetching HVAC status...")
@@ -710,7 +765,15 @@ class Plugin(indigo.PluginBase):
             if updates:
                 for state_tuple in updates:
                     try:
-                        dev.updateStateOnServer(state_tuple[0], state_tuple[1])
+                        # Tuple is (key, value, decimalPlaces, uiValue) - pass through
+                        # the optional UI formatting hints when provided
+                        key, value, decimal_places, ui_value = state_tuple
+                        kwargs = {}
+                        if decimal_places is not None:
+                            kwargs['decimalPlaces'] = decimal_places
+                        if ui_value is not None:
+                            kwargs['uiValue'] = ui_value
+                        dev.updateStateOnServer(key, value, **kwargs)
                     except Exception as e:
                         self.logger.error(f"{dev.name}: Failed to update state '{state_tuple[0]}' with value '{state_tuple[1]}': {str(e)}")
                 
@@ -1241,6 +1304,25 @@ class Plugin(indigo.PluginBase):
         if unit == "F":
             return round(celsius * 9/5 + 32, 1)
         return celsius
+
+    def _convert_pressure(self, raw_value, unit, decimals=1):
+        """Convert the Renault tyre-pressure endpoint's raw value to the desired unit.
+
+        The API returns pressure as an integer in tenths of a kPa (e.g. 2430 = 243.0 kPa),
+        not PSI - confirmed against this vehicle's real-world readings, which only make
+        sense as tyre pressures once divided by 10 and read as kPa.
+        """
+        kpa = raw_value / 10.0
+        if unit == "psi":
+            value = kpa * 0.145038
+        elif unit == "bar":
+            value = kpa * 0.01
+        else:
+            value = kpa
+        rounded = round(value, decimals)
+        # Return an int when 0 decimal places is requested, so the state
+        # doesn't display as e.g. "35.0"
+        return int(rounded) if decimals == 0 else rounded
     
     def _is_connection_error(self, error_str):
         """Check if error is a connection/DNS error"""
@@ -1495,89 +1577,132 @@ class Plugin(indigo.PluginBase):
     # Plugin Actions
     ########################################
     
+    def _vehicle_info_for_action(self, dev, action_name):
+        """Resolve vehicle_info for an action callback. Logs and returns None
+        if the vehicle isn't initialized yet (e.g. account still authenticating)."""
+        vehicle_info = self.vehicles.get(dev.id)
+        if not vehicle_info or not vehicle_info.get('account_dev_id'):
+            self.logger.error(
+                f"{dev.name}: {action_name} - vehicle not initialized "
+                f"(account device may still be authenticating)"
+            )
+            return None
+        account_info = self.accounts.get(vehicle_info['account_dev_id'])
+        if not account_info or not account_info.get('client'):
+            self.logger.error(
+                f"{dev.name}: {action_name} - account not connected"
+            )
+            return None
+        return vehicle_info
+
     def actionStartCharging(self, action, dev):
         """Action to start charging"""
         try:
+            vehicle_info = self._vehicle_info_for_action(dev, "Start charging action")
+            if not vehicle_info:
+                return
             self.logger.info(f"{dev.name}: Start charging action triggered")
             asyncio.run_coroutine_threadsafe(
-                self._start_charging(dev.id),
+                self._async_charge_start(vehicle_info),
                 self.loop
             ).result(timeout=30)
+            self.logger.info(f"{dev.name}: Charge start command sent")
         except Exception as e:
             self.logger.error(f"{dev.name}: Start charging action error: {str(e)}")
-    
+
     def actionStopCharging(self, action, dev):
         """Action to stop charging"""
         try:
+            vehicle_info = self._vehicle_info_for_action(dev, "Stop charging action")
+            if not vehicle_info:
+                return
             self.logger.info(f"{dev.name}: Stop charging action triggered")
             asyncio.run_coroutine_threadsafe(
-                self._stop_charging(dev.id),
+                self._async_charge_stop(vehicle_info),
                 self.loop
             ).result(timeout=30)
+            self.logger.info(f"{dev.name}: Charge stop command sent")
         except Exception as e:
             self.logger.error(f"{dev.name}: Stop charging action error: {str(e)}")
-    
+
     def actionStartPreconditioning(self, action, dev):
         """Action to start pre-conditioning"""
         try:
-            temp = int(action.props.get("targetTemperature", 21))
+            vehicle_info = self._vehicle_info_for_action(dev, "Start pre-conditioning action")
+            if not vehicle_info:
+                return
+            temp = float(action.props.get("targetTemperature", 21))
             self.logger.info(f"{dev.name}: Start pre-conditioning action triggered (temp: {temp}°C)")
             asyncio.run_coroutine_threadsafe(
-                self._start_preconditioning(dev.id, temp),
+                self._async_start_hvac(vehicle_info, temp),
                 self.loop
             ).result(timeout=30)
+            self.logger.info(f"{dev.name}: HVAC start command sent (target: {temp}°C)")
         except Exception as e:
             self.logger.error(f"{dev.name}: Start pre-conditioning action error: {str(e)}")
-    
+
     def actionSetChargeMode(self, action, dev):
-        """Action to set charge mode"""
+        """Action to set charge mode (always_charging or schedule_mode)"""
         try:
+            vehicle_info = self._vehicle_info_for_action(dev, "Set charge mode action")
+            if not vehicle_info:
+                return
             mode = action.props.get("chargeMode", "always_charging")
             self.logger.info(f"{dev.name}: Set charge mode action triggered (mode: {mode})")
             asyncio.run_coroutine_threadsafe(
-                self._set_charge_mode(dev.id, mode),
+                self._async_set_charge_mode(vehicle_info, mode),
                 self.loop
             ).result(timeout=30)
+            self.logger.info(f"{dev.name}: Charge mode set to {mode}")
         except Exception as e:
             self.logger.error(f"{dev.name}: Set charge mode action error: {str(e)}")
-    
+
     def actionSetChargeSchedule(self, action, dev):
-        """Action to set charge schedule"""
+        """Action to set a charge schedule"""
         try:
+            vehicle_info = self._vehicle_info_for_action(dev, "Set charge schedule action")
+            if not vehicle_info:
+                return
             schedule_id = int(action.props.get("scheduleId", 1))
             activated = action.props.get("activated", True)
-            
+
             self.logger.info(f"{dev.name}: Set charge schedule action triggered (schedule {schedule_id})")
-            
-            # Build schedule data based on UI inputs
-            schedules = {}
-            
+
+            # Build schedule data — the Renault API expects {"id": N, "activated": bool,
+            # "<day>": {"startTime": "T<HH:MM>Z", "duration": <minutes>}, ...}
+            schedule = {
+                "id": schedule_id,
+                "activated": activated,
+            }
+
+            days = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+
             if action.props.get("useAllDays", False):
                 # Same time for all days
                 start_time = action.props.get("allDaysStart", "23:00")
                 duration = int(action.props.get("allDaysDuration", 480))
-                
-                for day in ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]:
-                    schedules[day] = {
-                        "startTime": start_time,
-                        "duration": duration
+                for day in days:
+                    schedule[day] = {
+                        "startTime": f"T{start_time}Z",
+                        "duration": duration,
                     }
             else:
-                # Individual days
-                for day in ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]:
+                # Individual days - only include enabled days
+                for day in days:
                     if action.props.get(day, False):
                         start_time = action.props.get(f"{day}Start", "23:00")
                         duration = int(action.props.get(f"{day}Duration", 480))
-                        schedules[day] = {
-                            "startTime": start_time,
-                            "duration": duration
+                        schedule[day] = {
+                            "startTime": f"T{start_time}Z",
+                            "duration": duration,
                         }
-            
+
             asyncio.run_coroutine_threadsafe(
-                self._set_charge_schedule(dev.id, schedule_id, activated, schedules),
+                self._async_set_charge_schedule(vehicle_info, schedule),
                 self.loop
             ).result(timeout=30)
-            
+            self.logger.info(f"{dev.name}: Schedule {schedule_id} set")
+
         except Exception as e:
             self.logger.error(f"{dev.name}: Set charge schedule action error: {str(e)}")
     

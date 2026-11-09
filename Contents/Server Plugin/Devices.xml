@@ -93,6 +93,22 @@
                     <Option value="F">Fahrenheit</Option>
                 </List>
             </Field>
+            <Field id="pressureUnit" type="menu" defaultValue="psi">
+                <Label>Tyre Pressure Unit:</Label>
+                <List>
+                    <Option value="psi">PSI</Option>
+                    <Option value="bar">Bar</Option>
+                    <Option value="kpa">kPa</Option>
+                </List>
+            </Field>
+            <Field id="pressureDecimals" type="menu" defaultValue="1">
+                <Label>Tyre Pressure Decimal Places:</Label>
+                <List>
+                    <Option value="0">0 (e.g. 35)</Option>
+                    <Option value="1">1 (e.g. 35.2)</Option>
+                    <Option value="2">2 (e.g. 35.24)</Option>
+                </List>
+            </Field>
             <Field id="separator2" type="separator"/>
             <Field id="verboseLogging" type="checkbox" defaultValue="false">
                 <Label>Verbose Logging:</Label>
@@ -232,6 +248,66 @@
                 <ValueType>String</ValueType>
                 <TriggerLabel>Registration Number</TriggerLabel>
                 <ControlPageLabel>Registration</ControlPageLabel>
+            </State>
+            <State id="tyrePressureFL">
+                <ValueType>Number</ValueType>
+                <TriggerLabel>Tyre Pressure - Front Left</TriggerLabel>
+                <ControlPageLabel>Tyre Pressure FL</ControlPageLabel>
+            </State>
+            <State id="tyrePressureFLString">
+                <ValueType>String</ValueType>
+                <TriggerLabel>Tyre Pressure - Front Left (formatted)</TriggerLabel>
+                <ControlPageLabel>Tyre Pressure FL</ControlPageLabel>
+            </State>
+            <State id="tyrePressureFR">
+                <ValueType>Number</ValueType>
+                <TriggerLabel>Tyre Pressure - Front Right</TriggerLabel>
+                <ControlPageLabel>Tyre Pressure FR</ControlPageLabel>
+            </State>
+            <State id="tyrePressureFRString">
+                <ValueType>String</ValueType>
+                <TriggerLabel>Tyre Pressure - Front Right (formatted)</TriggerLabel>
+                <ControlPageLabel>Tyre Pressure FR</ControlPageLabel>
+            </State>
+            <State id="tyrePressureRL">
+                <ValueType>Number</ValueType>
+                <TriggerLabel>Tyre Pressure - Rear Left</TriggerLabel>
+                <ControlPageLabel>Tyre Pressure RL</ControlPageLabel>
+            </State>
+            <State id="tyrePressureRLString">
+                <ValueType>String</ValueType>
+                <TriggerLabel>Tyre Pressure - Rear Left (formatted)</TriggerLabel>
+                <ControlPageLabel>Tyre Pressure RL</ControlPageLabel>
+            </State>
+            <State id="tyrePressureRR">
+                <ValueType>Number</ValueType>
+                <TriggerLabel>Tyre Pressure - Rear Right</TriggerLabel>
+                <ControlPageLabel>Tyre Pressure RR</ControlPageLabel>
+            </State>
+            <State id="tyrePressureRRString">
+                <ValueType>String</ValueType>
+                <TriggerLabel>Tyre Pressure - Rear Right (formatted)</TriggerLabel>
+                <ControlPageLabel>Tyre Pressure RR</ControlPageLabel>
+            </State>
+            <State id="tyreStatusFL">
+                <ValueType>Number</ValueType>
+                <TriggerLabel>Tyre Status - Front Left (raw)</TriggerLabel>
+                <ControlPageLabel>Tyre Status FL</ControlPageLabel>
+            </State>
+            <State id="tyreStatusFR">
+                <ValueType>Number</ValueType>
+                <TriggerLabel>Tyre Status - Front Right (raw)</TriggerLabel>
+                <ControlPageLabel>Tyre Status FR</ControlPageLabel>
+            </State>
+            <State id="tyreStatusRL">
+                <ValueType>Number</ValueType>
+                <TriggerLabel>Tyre Status - Rear Left (raw)</TriggerLabel>
+                <ControlPageLabel>Tyre Status RL</ControlPageLabel>
+            </State>
+            <State id="tyreStatusRR">
+                <ValueType>Number</ValueType>
+                <TriggerLabel>Tyre Status - Rear Right (raw)</TriggerLabel>
+                <ControlPageLabel>Tyre Status RR</ControlPageLabel>
             </State>
             
             <!-- Last Update - prefixed with 'z' to force it to bottom of alphabetical list -->

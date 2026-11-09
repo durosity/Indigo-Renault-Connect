@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>PluginVersion</key>
-	<string>1.4.5</string>
+	<string>1.4.14</string>
 	<key>ServerApiVersion</key>
 	<string>3.4</string>
 	<key>IwsApiVersion</key>
@@ -13,12 +13,12 @@
 	<key>CFBundleIdentifier</key>
 	<string>com.durosity.indigoplugin.renault</string>
 	<key>CFBundleVersion</key>
-	<string>1.4.5</string>
+	<string>1.4.14</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>https://github.com/yourusername/indigo-renault-ze</string>
+			<string>https://github.com/durosity/Indigo-Renault-Connect</string>
 		</dict>
 	</array>
 </dict>
