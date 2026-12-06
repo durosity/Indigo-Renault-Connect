@@ -1,0 +1,7 @@
+Contents/Packages/
+__pycache__/
+*.pyc
+*.pyo
+.DS_Store
+Contents/Server Plugin/logs/
+*.log

@@ -112,6 +112,8 @@ class Plugin(indigo.PluginBase):
                                    "renaultPreconditioning", "renaultChargeMode"]:
             # Control devices don't need startup
             dev.updateStateOnServer("onOffState", False)
+            if dev.deviceTypeId == "renaultPreconditioning":
+                dev.updateStateImageOnServer(indigo.kStateImageSel.HvacOff)
     
     def deviceStopComm(self, dev):
         self.debugLog(f"Stopping device: {dev.name}")
@@ -799,6 +801,9 @@ class Plugin(indigo.PluginBase):
                         # Update the preconditioning device state based on HVAC status
                         is_on = (hvac_state.lower() == "on")
                         precond_dev.updateStateOnServer("onOffState", is_on)
+                        precond_dev.updateStateImageOnServer(
+                            indigo.kStateImageSel.HvacHeatMode if is_on else indigo.kStateImageSel.HvacOff
+                        )
             
             self.vehicles[vehicle_dev_id]['last_update'] = datetime.now()
             
@@ -953,6 +958,7 @@ class Plugin(indigo.PluginBase):
         
         # Set this device to on
         dev.updateStateOnServer("onOffState", True)
+        dev.updateStateImageOnServer(indigo.kStateImageSel.HvacHeatMode)
         
         # Send command
         future = asyncio.run_coroutine_threadsafe(
@@ -986,6 +992,7 @@ class Plugin(indigo.PluginBase):
             # Revert the HVAC status if command failed
             vehicle_dev.updateStateOnServer("hvacStatus", "off")
             dev.updateStateOnServer("onOffState", False)
+            dev.updateStateImageOnServer(indigo.kStateImageSel.HvacOff)
     
     async def _async_start_hvac(self, vehicle_info, temperature):
         """Async start HVAC"""
