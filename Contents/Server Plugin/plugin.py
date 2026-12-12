@@ -1332,7 +1332,12 @@ class Plugin(indigo.PluginBase):
         return int(rounded) if decimals == 0 else rounded
     
     def _is_connection_error(self, error_str):
-        """Check if error is a connection/DNS error"""
+        """Check if error is a connection/DNS error, or a Renault-side 'can't reach
+        the vehicle' error (the car is asleep, out of signal, or Renault's backend
+        is having trouble routing to its gateway). Both are transient and recover
+        on their own, so they're handled the same quiet way rather than logged as
+        a hard error on every poll.
+        """
         connection_indicators = [
             "Cannot connect to host",
             "nodename nor servname provided",
@@ -1340,7 +1345,8 @@ class Plugin(indigo.PluginBase):
             "Connection reset",
             "Temporary failure in name resolution",
             "Name or service not known",
-            "Network is unreachable"
+            "Network is unreachable",
+            "err.tech.wired.routing",
         ]
         return any(indicator in str(error_str) for indicator in connection_indicators)
 
